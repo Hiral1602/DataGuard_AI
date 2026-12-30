@@ -5,11 +5,15 @@ import { Link, useNavigate } from "react-router-dom";
 import { KeyRound } from "lucide-react";
 
 import PasswordInput from "../components/PasswordInput";
-
 import {
   getPasswordRequirements,
   generatePassword,
 } from "../utils/password";
+
+import {
+  registerUser,
+  loginWithGoogle,
+} from "../services/auth";
 
 function Register() {
   const navigate = useNavigate();
@@ -17,10 +21,9 @@ function Register() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] =
-    useState("");
-
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
 
   const [passwordErrors, setPasswordErrors] =
     useState<string[]>([]);
@@ -34,10 +37,8 @@ function Register() {
   const inputStyle =
     "w-full rounded-sm border border-[#cbd5e1] bg-white px-3 py-2 text-sm";
 
-  const labelStyle =
-    "mb-1 block text-xs font-semibold";
+  const labelStyle = "mb-1 block text-xs font-semibold";
 
-  // Automatically suggest a strong password
   function handlePasswordFocus() {
     if (!password) {
       setSuggestedPassword(generatePassword());
@@ -45,7 +46,6 @@ function Register() {
     }
   }
 
-  // Allow the user to enter their own password
   function handlePasswordChange(value: string) {
     setPassword(value);
     setShowSuggestion(false);
@@ -53,7 +53,6 @@ function Register() {
     setError("");
   }
 
-  // Accept the suggested password
   function handleUseSuggestion() {
     setPassword(suggestedPassword);
     setConfirmPassword(suggestedPassword);
@@ -62,11 +61,12 @@ function Register() {
     setError("");
   }
 
-  // Validate only when Create account is clicked
-  function handleSubmit(
+  async function handleSubmit(
     event: FormEvent<HTMLFormElement>
   ) {
     event.preventDefault();
+
+    if (loading) return;
 
     setError("");
     setPasswordErrors([]);
@@ -82,7 +82,6 @@ function Register() {
       return;
     }
 
-    // Identify only missing password requirements
     const missingRequirements =
       getPasswordRequirements(password)
         .filter((requirement) => !requirement.valid)
@@ -98,9 +97,35 @@ function Register() {
       return;
     }
 
-    // Temporary frontend navigation
-    // Backend authentication will be connected later
-    navigate("/login");
+    // Send registration request to FastAPI
+    setLoading(true);
+
+    try {
+      await registerUser({
+        name: name.trim(),
+        email: email.trim(),
+        password,
+      });
+
+      setPassword("");
+      setConfirmPassword("");
+      setSuggestedPassword("");
+
+      navigate("/login", {
+        replace: true,
+        state: {
+          message: "Account created successfully. Please sign in.",
+        },
+      });
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to create account."
+      );
+    } finally {
+      setLoading(false);
+    }
   }
 
   return (
@@ -114,12 +139,8 @@ function Register() {
         noValidate
         className="space-y-3"
       >
-        {/* Name */}
         <div>
-          <label
-            htmlFor="name"
-            className={labelStyle}
-          >
+          <label htmlFor="name" className={labelStyle}>
             Name
           </label>
 
@@ -128,19 +149,13 @@ function Register() {
             name="name"
             autoComplete="name"
             value={name}
-            onChange={(event) =>
-              setName(event.target.value)
-            }
+            onChange={(event) => setName(event.target.value)}
             className={inputStyle}
           />
         </div>
 
-        {/* Email */}
         <div>
-          <label
-            htmlFor="email"
-            className={labelStyle}
-          >
+          <label htmlFor="email" className={labelStyle}>
             Email
           </label>
 
@@ -150,21 +165,16 @@ function Register() {
             type="email"
             autoComplete="username"
             value={email}
-            onChange={(event) =>
-              setEmail(event.target.value)
-            }
+            onChange={(event) => setEmail(event.target.value)}
             className={inputStyle}
           />
         </div>
 
-        {/* Password and automatic suggestion */}
         <div
           className="relative"
           onBlur={(event) => {
             if (
-              !event.currentTarget.contains(
-                event.relatedTarget
-              )
+              !event.currentTarget.contains(event.relatedTarget)
             ) {
               setShowSuggestion(false);
             }
@@ -205,25 +215,18 @@ function Register() {
           )}
         </div>
 
-        {/* Show errors only after submission */}
         {passwordErrors.length > 0 && (
-          <div
-            role="alert"
-            className="space-y-1 text-xs text-red-600"
-          >
+          <div role="alert" className="space-y-1 text-xs text-red-600">
             <p className="font-semibold">
               Password must contain:
             </p>
 
             {passwordErrors.map((requirement) => (
-              <p key={requirement}>
-                • {requirement}
-              </p>
+              <p key={requirement}>• {requirement}</p>
             ))}
           </div>
         )}
 
-        {/* Confirm password */}
         <PasswordInput
           id="confirmPassword"
           label="Confirm password"
@@ -235,26 +238,36 @@ function Register() {
           autoComplete="new-password"
         />
 
-        {/* Form error */}
         {error && (
-          <p
-            role="alert"
-            className="text-xs text-red-600"
-          >
+          <p role="alert" className="text-xs text-red-600">
             {error}
           </p>
         )}
 
-        {/* Create account */}
         <button
           type="submit"
-          className="w-full rounded-sm bg-[#2d4d63] px-3 py-2 text-left text-sm font-semibold text-white"
+          disabled={loading}
+          className="w-full rounded-sm bg-[#2d4d63] px-3 py-2 text-left text-sm font-semibold text-white disabled:opacity-50"
         >
-          Create account
+          {loading ? "Creating account..." : "Create account"}
         </button>
       </form>
 
-      {/* Sign in navigation */}
+      <div className="my-4 flex items-center gap-3">
+        <div className="h-px flex-1 bg-slate-300" />
+        <span className="text-xs text-slate-500">OR</span>
+        <div className="h-px flex-1 bg-slate-300" />
+      </div>
+
+      <button
+        type="button"
+        onClick={loginWithGoogle}
+        disabled={loading}
+        className="w-full rounded-sm border border-[#cbd5e1] bg-white px-3 py-2 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50"
+      >
+        Continue with Google
+      </button>
+
       <Link
         to="/login"
         className="mt-4 block text-xs font-semibold hover:underline"
